@@ -5,8 +5,9 @@ import { api } from '../api.js';
 import { render, esc, spinner, statusChip, progressBar, badge, courseBadgeClass, fmtDate, fmtDateOnly, localDateStr, avatarHTML } from '../ui.js';
 import {
   getCurriculum, getMyState, taskStatus, computeXP, levelFromXP, computeBadges,
-  courseProgress, studentCriterionEvidence, criterionLabel, bestAttempt, filterCurByProgram,
+  courseProgress, studentCriterionEvidence, criterionLabel, bestAttempt,
 } from '../store.js';
+import { gmdCur } from '../gmd-scope.js';
 
 /* ---------- Up Next: what to do first ---------- */
 const daysUntil = (due, today) => Math.round((new Date(due + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
@@ -62,7 +63,7 @@ function upNextCard(cur, { t, st }, today, hidden) {
 
 export async function dashboardView() {
   render(spinner('Loading your dashboard…'));
-  const cur = filterCurByProgram(await getCurriculum(), 'GMD');
+  const cur = gmdCur(await getCurriculum());
   const state = await getMyState(true);
   const user = api.currentUser();
   const today = localDateStr(new Date().toISOString());
@@ -205,7 +206,7 @@ function coverageMini(cur, state) {
 
 export async function progressView() {
   render(spinner('Loading your progress…'));
-  const cur = await getCurriculum();
+  const cur = gmdCur(await getCurriculum());
   const state = await getMyState(true);
   const evidence = studentCriterionEvidence(cur, state);
 
