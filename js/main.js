@@ -26,11 +26,11 @@ function navHTML() {
       <li class="has-dropdown">
         <button onclick="toggleDropdown(this)">Units <span class="chevron">▾</span></button>
         <ul class="nav-dropdown">
-          <li><a href="${r}index.html#/units/1"><span class="badge-dot" style="background:#0EA5E9;"></span> Unit 1: Computers &amp; Digital Foundations</a></li>
-          <li><a href="${r}index.html#/units/2"><span class="badge-dot" style="background:#0EA5E9;"></span> Unit 2: Reviewing Games</a></li>
-          <li><a href="${r}index.html#/units/3"><span class="badge-dot" style="background:#0EA5E9;"></span> Unit 3: Game Engines</a></li>
-          <li><a href="${r}index.html#/units/4"><span class="badge-dot" style="background:#0EA5E9;"></span> Unit 4: Design &amp; Digital Citizenship</a></li>
-          <li><a href="${r}index.html#/units/5"><span class="badge-dot" style="background:#A855F7;"></span> Unit 5: Major Project</a></li>
+          <li><a href="${r}index.html#/units/1"><span class="badge-dot" style="background:#06B6D4;"></span> Unit 1: Computers &amp; Digital Foundations</a></li>
+          <li><a href="${r}index.html#/units/2"><span class="badge-dot" style="background:#06B6D4;"></span> Unit 2: Reviewing Games</a></li>
+          <li><a href="${r}index.html#/units/3"><span class="badge-dot" style="background:#06B6D4;"></span> Unit 3: Game Engines</a></li>
+          <li><a href="${r}index.html#/units/4"><span class="badge-dot" style="background:#06B6D4;"></span> Unit 4: Design &amp; Digital Citizenship</a></li>
+          <li><a href="${r}index.html#/units/5"><span class="badge-dot" style="background:#8B5CF6;"></span> Unit 5: Major Project</a></li>
           <li><a href="${r}index.html#/units">↗ All Units Overview</a></li>
         </ul>
       </li>
@@ -52,8 +52,8 @@ function navHTML() {
         <button onclick="toggleDropdown(this)">Assessment <span class="chevron">▾</span></button>
         <ul class="nav-dropdown">
           <li><a href="${r}index.html#/courses/ICT205114"><span class="badge-dot" style="background:#F59E0B;"></span> ICT205114 – Computer Applications</a></li>
-          <li><a href="${r}index.html#/courses/ESC205114"><span class="badge-dot" style="background:#0EA5E9;"></span> ESC205114 – Essential Skills</a></li>
-          <li><a href="${r}index.html#/courses/PRJ205118"><span class="badge-dot" style="background:#A855F7;"></span> PRJ205118 – Project Implementation</a></li>
+          <li><a href="${r}index.html#/courses/ESC205114"><span class="badge-dot" style="background:#06B6D4;"></span> ESC205114 – Essential Skills</a></li>
+          <li><a href="${r}index.html#/courses/PRJ205118"><span class="badge-dot" style="background:#8B5CF6;"></span> PRJ205118 – Project Implementation</a></li>
           <li><a href="${r}index.html#/matrix">📊 Coverage Matrix</a></li>
           <li><a href="${r}index.html#/assessment">↗ Assessment Overview</a></li>
         </ul>
