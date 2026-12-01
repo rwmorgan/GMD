@@ -3,7 +3,7 @@
    or file/URL submission with history and teacher feedback. */
 
 import { api } from '../api.js';
-import { render, esc, spinner, statusChip, badge, courseBadgeClass, toast, confetti, fmtDate } from '../ui.js';
+import { render, esc, spinner, statusChip, badge, courseBadgeClass, toast, confetti, fmtDate, fmtDateOnly, localDateStr } from '../ui.js';
 import { getCurriculum, getMyState, invalidate, taskStatus, criterionLabel, bestAttempt, isUnmarkedTask } from '../store.js';
 import { formDef, formProgress, formMax, formPanelHTML, blankCardHTML, collectCard, cardIsBlank } from '../forms.js';
 import { navigate } from '../router.js';
@@ -214,7 +214,7 @@ export async function taskView({ id }) {
         <thead><tr><th>Criterion</th><th class="grade-c">C — Satisfactory</th><th class="grade-a">A — High Standard</th></tr></thead>
         <tbody>
           ${task.body.marking.map(m => `
-            <tr><td>${esc(criterionLabel(cur, m.criterion))}</td><td class="grade-c">${esc(m.c || '')}</td><td class="grade-a">${m.a ? esc(m.a) : '—'}</td></tr>`).join('')}
+            <tr><td><span class="badge ${courseBadgeClass(m.criterion)}">${esc(criterionLabel(cur, m.criterion))}</span>${(() => { const cr = cur.criteria.find(x => x.id === m.criterion); return cr ? `<small class="crit-title">${esc(cr.title)}</small>` : ''; })()}</td><td class="grade-c">${esc(m.c || '')}</td><td class="grade-a">${m.a ? esc(m.a) : '—'}</td></tr>`).join('')}
         </tbody>
       </table></div>
     </div>` : '';
@@ -243,6 +243,35 @@ export async function taskView({ id }) {
     </div>`;
   }
 
+  /* At-a-glance panel beside the brief (not for quizzes/lessons, which use a focused single column). */
+  const useAside = !isQuiz && !isLesson;
+  const today = localDateStr(new Date().toISOString());
+  let dueLine = '';
+  if (task.due_date) {
+    const dd = Math.round((new Date(task.due_date + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
+    const tone = dd < 0 ? 'overdue' : dd <= 7 ? 'soon' : 'later';
+    dueLine = `<dt>Due</dt><dd><span class="due due--${tone}">${esc(fmtDateOnly(task.due_date))}${dd < 0 ? ' · overdue' : dd === 0 ? ' · today' : dd <= 7 ? ` · in ${dd} day${dd === 1 ? '' : 's'}` : ''}</span></dd>`;
+  }
+  const asideHTML = useAside ? `
+    <aside class="task-aside" aria-label="Task at a glance">
+      <div class="aside-card">
+        <h4>At a glance</h4>
+        <dl class="glance">
+          ${isStudent && status ? `<dt>Status</dt><dd>${statusChip(status, { unmarked })}</dd>` : ''}
+          ${dueLine}
+          ${task.est_time ? `<dt>Time</dt><dd>${esc(task.est_time)}</dd>` : ''}
+          ${task.tools ? `<dt>Tools</dt><dd>${esc(task.tools)}</dd>` : ''}
+          ${task.weeks ? `<dt>When</dt><dd>${esc(task.weeks)}</dd>` : ''}
+        </dl>
+        <h4>${unmarked ? 'Assessment' : 'Assessed against'}</h4>
+        ${(task.criteria || []).length ? `<ul class="crit-list">${task.criteria.map(c => {
+          const cr = cur.criteria.find(x => x.id === c);
+          return `<li><span class="badge ${courseBadgeClass(c)}">${esc(criterionLabel(cur, c))}</span><span>${esc(cr?.title || '')}</span></li>`;
+        }).join('')}</ul>` : '<p class="unit-counts">Not marked — it counts as complete once you finish it.</p>'}
+        <button type="button" class="btn btn-primary btn-block" data-scroll="task-action">${def ? 'Go to the form ↓' : 'Go to submit ↓'}</button>
+      </div>
+    </aside>` : '';
+
   /* --- interactive area --- */
   let actionArea = '';
   if (isLesson) {
@@ -267,6 +296,10 @@ export async function taskView({ id }) {
         ${user && attemptsLeft === 0 ? `<div class="info-box"><p>You've used all attempts for this quiz. Best score: <strong>${best ? Math.round((best.score / best.max_score) * 100) + '%' : '—'}</strong></p></div>` : ''}
         ${user && (attemptsLeft === null || attemptsLeft > 0) ? `
           <form id="quiz-form">
+            <div class="quiz-progress" role="status" aria-live="polite">
+              <span id="qp-text">0 / ${task.questions.length} answered</span>
+              <span class="qp-track"><span class="qp-fill" id="qp-fill"></span></span>
+            </div>
             ${task.questions.map((q, i) => questionHTML(q, i)).join('')}
             <div class="quiz-actions">
               <button type="submit" class="btn btn-primary btn-lg">Submit answers ⚡</button>
@@ -349,12 +382,17 @@ export async function taskView({ id }) {
 </div>
 <section class="section">
   <div class="container">
-    ${task.overview ? `<div class="task-section"><h4>Overview</h4><p>${esc(task.overview)}</p></div>` : ''}
-    ${sections}
-    ${borrowedBlock}
-    ${checklist}
-    ${marking}
-    ${actionArea}
+    <div class="task-layout ${useAside ? 'task-layout--aside' : 'task-layout--focus'}">
+      <div class="task-main">
+        ${task.overview ? `<div class="task-section"><h4>Overview</h4><p>${esc(task.overview)}</p></div>` : ''}
+        ${sections}
+        ${borrowedBlock}
+        ${checklist}
+        ${marking}
+        <div id="task-action">${actionArea}</div>
+      </div>
+      ${asideHTML}
+    </div>
     <div class="unit-nav" style="margin-top:2.5rem;">
       <a href="#/units/${unit?.number}" class="btn btn-secondary">← Back to Unit ${unit?.number}</a>
       ${user?.role === 'teacher' ? `<a href="#/teach/tasks/${encodeURIComponent(task.id)}" class="btn btn-secondary">← Teacher view of this task</a>` : ''}
@@ -363,6 +401,9 @@ export async function taskView({ id }) {
   </div>
 </section>`, { title: `${task.code} ${task.title}` });
 
+  document.querySelectorAll('[data-scroll]').forEach(b => b.addEventListener('click', () => {
+    document.getElementById(b.dataset.scroll)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }));
   wireChecklist(task.id);
   if (isQuiz) wireQuiz(task);
   else if (def) wireForm(task, fc, user);
@@ -529,13 +570,35 @@ function wireQuiz(task) {
   const form = document.getElementById('quiz-form');
   if (!form) return;
 
+  /* Option cards: mark the chosen ones, and keep the "n / N answered" strip current. */
+  const touchedOrder = new Set();   // ordering questions start pre-filled, so count them once moved
+  const qtypeOf = Object.fromEntries(task.questions.map(q => [q.id, q.qtype]));
+  const updateProgress = () => {
+    const n = Object.keys(collectAnswers(form, task.questions)).filter(id => qtypeOf[id] !== 'order' || touchedOrder.has(id)).length;
+    const total = task.questions.length || 1;
+    document.getElementById('qp-text').textContent = `${n} / ${task.questions.length} answered`;
+    document.getElementById('qp-fill').style.setProperty('--p', String(n / total));
+  };
+  form.addEventListener('change', (e) => {
+    const label = e.target.closest('.q-choice');
+    if (label && e.target.type === 'radio') {
+      form.querySelectorAll(`input[type=radio][name="${CSS.escape(e.target.name)}"]`).forEach(r => r.closest('.q-choice')?.classList.toggle('is-selected', r.checked));
+    } else if (label && e.target.type === 'checkbox') {
+      label.classList.toggle('is-selected', e.target.checked);
+    }
+    updateProgress();
+  });
+  form.addEventListener('input', updateProgress);
+
   form.addEventListener('click', (e) => {
     const btn = e.target.closest('[data-move]');
     if (!btn) return;
     e.preventDefault();
     const li = btn.closest('li');
+    touchedOrder.add(btn.closest('[data-q]')?.dataset.q);
     if (btn.dataset.move === 'up' && li.previousElementSibling) li.parentElement.insertBefore(li, li.previousElementSibling);
     if (btn.dataset.move === 'down' && li.nextElementSibling) li.parentElement.insertBefore(li.nextElementSibling, li);
+    updateProgress();
   });
 
   form.addEventListener('submit', async (e) => {

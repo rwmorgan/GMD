@@ -21,22 +21,27 @@ export async function unitsView() {
   render(spinner('Loading units…'));
   const curAll = await getCurriculum();
   const progs = programsIn(curAll);
-  const programId = getScope().programId || (progs.length > 1 ? progs[0] : null);
-  const cur = filterCurByProgram(curAll, programId);
   const user = api.currentUser();
+  const isTeacher = user?.role === 'teacher';
+  // Students see the Game Design units only; the program switcher is for teachers.
+  const programId = isTeacher
+    ? (getScope().programId || (progs.length > 1 ? progs[0] : null))
+    : (progs.includes('GMD') ? 'GMD' : null);
+  const cur = filterCurByProgram(curAll, programId);
   const state = user ? await getMyState() : null;
 
-  const switcher = progs.length > 1 ? `<div class="meta-row" style="margin-top:0.75rem;">${progs.map(p =>
+  const switcher = isTeacher && progs.length > 1 ? `<div class="meta-row" style="margin-top:0.75rem;">${progs.map(p =>
     `<button class="btn btn-sm ${p === programId ? 'btn-primary' : 'btn-secondary'}" data-prog="${esc(p)}">${esc(PROGRAM_LABEL[p] || p)}</button>`).join('')}</div>` : '';
 
   const cards = cur.units.map(u => {
     const tasks = cur.tasks.filter(t => t.unit_id === u.id);
     const quizCount = tasks.filter(t => t.type === 'quiz').length;
     const lessonCount = tasks.filter(t => t.type === 'lesson').length;
-    let progressHtml = '';
+    let progressHtml = '', doneNote = '';
     if (state && tasks.length) {
       const done = tasks.filter(t => ['submitted', 'marked'].includes(taskStatus(t, state))).length;
       progressHtml = progressBar((done / tasks.length) * 100, { label: `Unit ${u.number} progress` });
+      doneNote = ` · <b>${done}/${tasks.length}</b> done`;
     }
     return `
       <a class="card unit-card ${u.phase === 2 ? 'unit-card--prj' : ''}" href="#/units/${u.number}">
@@ -47,7 +52,7 @@ export async function unitsView() {
         </div>
         <h3>${esc(u.title)}</h3>
         <p>${esc(u.subtitle || '')}</p>
-        <p class="unit-counts">${tasks.length - quizCount - lessonCount} tasks · ${lessonCount ? `${lessonCount} lessons · ` : ''}${quizCount} quizzes</p>
+        <p class="unit-counts">${tasks.length - quizCount - lessonCount} tasks · ${lessonCount ? `${lessonCount} lessons · ` : ''}${quizCount} quizzes${doneNote}</p>
         ${progressHtml}
       </a>`;
   }).join('');
@@ -76,7 +81,9 @@ export async function unitsView() {
 
 export async function unitView({ n }) {
   render(spinner('Loading unit…'));
-  const cur = filterCurByProgram(await getCurriculum(), getScope().programId);
+  const curAllU = await getCurriculum();
+  const isTeacherU = api.currentUser()?.role === 'teacher';
+  const cur = filterCurByProgram(curAllU, isTeacherU ? getScope().programId : (programsIn(curAllU).includes('GMD') ? 'GMD' : null));
   const unit = cur.units.find(u => String(u.number) === String(n));
   if (!unit) { render(`<section class="section"><div class="container"><h1>Unit not found</h1><a class="btn btn-secondary" href="#/units">← All units</a></div></section>`); return; }
   const user = api.currentUser();
@@ -96,8 +103,10 @@ export async function unitView({ n }) {
       const best = bestAttempt(t.id, state);
       if (best) scoreNote = `<span class="score-note">Best: ${Math.round((best.score / best.max_score) * 100)}%</span>`;
     }
+    const node = st === 'marked' ? 'done' : st === 'submitted' ? 'submitted' : st === 'in_progress' ? 'now' : 'idle';
     return `
     <a class="task-row ${isQuiz ? 'task-row--quiz' : ''} ${isLesson ? 'task-row--lesson' : ''}" href="#/task/${encodeURIComponent(t.id)}">
+      <span class="task-node task-node--${node}" aria-hidden="true"></span>
       <div class="task-row-num">${isQuiz ? '⚡' : isLesson ? '📖' : esc(t.code)}</div>
       <div class="task-row-main">
         <h3>${esc(t.title)} ${t.published === false ? '<span class="chip chip-idle">Hidden</span>' : ''}</h3>
@@ -134,7 +143,7 @@ export async function unitView({ n }) {
 <section class="section">
   <div class="container">
     ${!user ? `<div class="info-box" style="margin-bottom:1.5rem;"><p><strong>Viewing as guest.</strong> <a href="#/login">Sign in</a> to submit tasks, take quizzes and track your progress.</p></div>` : ''}
-    <div class="task-rows">${rows}</div>
+    <div class="task-rows task-rows--path">${rows}</div>
     <div class="unit-nav">
       ${prev ? `<a href="#/units/${prev.number}" class="btn btn-secondary">← Unit ${prev.number}: ${esc(prev.title)}</a>` : '<span></span>'}
       ${next ? `<a href="#/units/${next.number}" class="btn btn-primary">Unit ${next.number}: ${esc(next.title)} →</a>` : ''}
