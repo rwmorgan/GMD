@@ -136,7 +136,7 @@ export async function matrixView() {
       <td>Tasks per criterion</td>
       ${critCols.map(c => {
         const n = perCriterion[c.id].length;
-        return `<td class="${n < 2 ? 'mx-gap' : ''}">${n}</td>`;
+        return `<td class="mx-n ${n < 2 ? 'mx-n--gap' : n === 2 ? 'mx-n--thin' : 'mx-n--ok'}" title="${n} task${n === 1 ? '' : 's'}">${n}</td>`;
       }).join('')}
     </tr>
     <tr class="mx-total">
@@ -152,6 +152,20 @@ export async function matrixView() {
       <span class="badge badge-${esc(course.id.slice(0, 3).toLowerCase())}">${esc(course.id)}</span>
       <strong>${covered}/${els.length}</strong> standard elements covered
       ${covered === els.length ? '<span class="mx-ok">✓</span>' : '<span class="mx-gap">⚠</span>'}
+    </div>`;
+  }).join('');
+
+  /* Element-level coverage: which standard elements have 0 / 1 / 2+ tasks behind them. */
+  const elementGrid = cur.courses.map(course => {
+    const crits = cur.criteria.filter(c => c.course_id === course.id).sort((a, b) => a.number - b.number);
+    return `<div class="mx-el-course">
+      <span class="badge badge-${esc(course.id.slice(0, 3).toLowerCase())}">${esc(course.id)}</span>
+      ${crits.map(c => `<div class="mx-el-row"><span class="mx-el-crit">C${c.number}</span>
+        ${cur.elements.filter(e => e.criterion_id === c.id).sort((a, b) => a.ord - b.ord).map(e => {
+          const n = perElement[e.id].length;
+          return `<span class="mx-el ${n === 0 ? 'mx-el--0' : n === 1 ? 'mx-el--1' : 'mx-el--ok'}" title="${esc(e.id)} — ${n} task${n === 1 ? '' : 's'}: ${esc(e.text)}">${esc(e.id.split('-').pop())}<sup>${n}</sup></span>`;
+        }).join('')}
+      </div>`).join('')}
     </div>`;
   }).join('');
 
@@ -177,6 +191,10 @@ export async function matrixView() {
   <div class="container container--wide">
     ${gapPanel}
     <div class="element-stats">${elementSummary}</div>
+    <details class="mx-elements" open>
+      <summary>Element coverage <span class="mx-legend"><i class="mx-el mx-el--0">0</i> none <i class="mx-el mx-el--1">1</i> single task <i class="mx-el mx-el--ok">2+</i> well covered</span></summary>
+      <div class="mx-el-grid">${elementGrid}</div>
+    </details>
     <div class="matrix-wrap">
       <table class="matrix-table">
         <thead>

@@ -160,11 +160,40 @@ function unmarkedQueue(cur, data) {
   return items.sort((a, b) => a.sub.created_at.localeCompare(b.sub.created_at));
 }
 
-export async function markingView() {
+/* ---------- reusable feedback chips (kept in this browser only) ---------- */
+const CHIP_KEY = 'lms.feedbackChips';
+const DEFAULT_CHIPS = [
+  'Clear, well-organised work — nicely done.',
+  'Good evidence of the steps you followed.',
+  'Add more detail to explain your choices.',
+  'Include screenshots to show your process.',
+  'Check spelling, punctuation and formatting.',
+  'To reach A standard, justify your choices and link them to the task.',
+  'Please resubmit with the missing section(s).',
+  'See me to talk about next steps.',
+];
+function loadChips() {
+  try { const v = JSON.parse(localStorage.getItem(CHIP_KEY)); if (Array.isArray(v)) return v; } catch { /* use defaults */ }
+  return [...DEFAULT_CHIPS];
+}
+function saveChips(list) {
+  try { localStorage.setItem(CHIP_KEY, JSON.stringify(list)); } catch { /* storage blocked: chips just won't persist */ }
+}
+function chipsHTML(list) {
+  return `${list.map((c, i) => `<span class="fb-chip"><button type="button" class="fb-chip-add" data-chip="${i}" title="Add to the feedback">${esc(c)}</button><button type="button" class="fb-chip-x" data-chip-del="${i}" aria-label="Remove this chip">×</button></span>`).join('')}
+    <button type="button" class="fb-chip fb-chip--new" data-chip-new title="Save the text you have selected (or the whole box) as a reusable chip">＋ Save as chip</button>`;
+}
+
+/* ---------- marking queue: split pane (list left, marking pane right) ---------- */
+let mqKeyHandler = null;
+
+export async function markingView(params = {}) {
   render(spinner('Loading marking queue…'));
   const classesData = await api.getClasses();
   const [cur, data] = await Promise.all([getCurriculum(), api.getClassData(scopedClassId(classesData))]);
   const queue = unmarkedQueue(cur, data);
+  const startAt = queue.length ? Math.max(0, Math.min(Number(params.select) || 0, queue.length - 1)) : 0;
+  const nowMs = Date.now();
 
   const markedList = data.feedback
     .sort((a, b) => b.marked_at.localeCompare(a.marked_at)).slice(0, 12)
@@ -179,25 +208,39 @@ export async function markingView() {
       </li>`;
     }).join('');
 
+  const itemBadges = (q) => {
+    const bits = [];
+    if (q.sub.file_path || q.sub.file_name) bits.push('<span class="mq-tag" title="File submitted">📄 file</span>');
+    if (q.sub.url) bits.push('<span class="mq-tag" title="Link submitted">🔗 link</span>');
+    if (formDef(q.task)) bits.push('<span class="mq-tag" title="Online form">📋 form</span>');
+    if (q.sub.file_path || q.sub.file_name) bits.push('<span class="mq-tag mq-tag--ai" title="AI draft available for this submission">✨ AI draft</span>');
+    return bits.join('');
+  };
+  const waiting = (q) => {
+    const d = Math.floor((nowMs - new Date(q.sub.created_at).getTime()) / 86400000);
+    return d >= 7 ? `<span class="chip chip-overdue">${d}d waiting</span>` : d >= 3 ? `<span class="chip chip-progress">${d}d waiting</span>` : '';
+  };
+
   render(`
 ${teacherHeader('Marking Queue', queue.length ? `${queue.length} submission${queue.length === 1 ? '' : 's'} waiting for rubric marks.` : 'Queue is clear. 🎉', scopeBar(classesData))}
 <section class="section section--sm">
   <div class="container container--wide">
-    ${queue.length ? `<div class="queue-list">
-      ${queue.map((q, i) => `
-        <div class="queue-item">
-          <div class="queue-main">
-            <strong>${esc(q.studentName)}</strong> · ${esc(q.task.code)} ${esc(q.task.title)}
-            <div class="task-row-meta">Submitted ${fmtDate(q.sub.created_at)}
-              ${q.sub.comment ? ` · “${esc(q.sub.comment)}”` : ''}</div>
-          </div>
-          <div class="queue-actions">
-            ${q.sub.url ? `<a class="btn btn-secondary btn-sm" href="${esc(q.sub.url)}" target="_blank" rel="noopener">🔗 Open link</a>` : ''}
-            ${q.sub.file_path ? `<button class="btn btn-secondary btn-sm" data-file="${esc(q.sub.file_path)}">📄 ${esc(q.sub.file_name || 'File')}</button>`
-              : (q.sub.file_name ? `<span class="chip chip-idle">📄 ${esc(q.sub.file_name)} (demo)</span>` : '')}
-            <button class="btn btn-primary btn-sm" data-mark="${i}">Mark →</button>
-          </div>
-        </div>`).join('')}
+    ${queue.length ? `
+    <div class="mq">
+      <aside class="mq-list" aria-label="Submissions waiting to be marked">
+        <div class="mq-list-head"><span>${queue.length} waiting · oldest first</span><span class="mq-hint">↑ ↓ to move</span></div>
+        ${queue.map((q, i) => `
+        <button type="button" class="mq-item" data-i="${i}">
+          ${avatarHTML({ name: q.studentName }, 'avatar--sm')}
+          <span class="mq-main">
+            <strong>${esc(q.studentName)}</strong>
+            <span>${esc(q.task.code)} ${esc(q.task.title)}</span>
+            <small>${esc(fmtDate(q.sub.created_at))}</small>
+            <span class="mq-tags">${itemBadges(q)}${waiting(q)}</span>
+          </span>
+        </button>`).join('')}
+      </aside>
+      <section class="mq-pane" id="mq-pane" aria-live="polite"></section>
     </div>` : '<div class="info-box info-box--ok"><p>Nothing to mark right now. Auto-marked quizzes never appear here — that\'s the point. 🏖</p></div>'}
     <h2 style="margin-top:2.5rem;">Recently marked</h2>
     ${markedList ? `<ul class="activity-list">${markedList}</ul>` : '<p>No marked work yet.</p>'}
@@ -205,22 +248,67 @@ ${teacherHeader('Marking Queue', queue.length ? `${queue.length} submission${que
 </section>`, { title: 'Marking Queue' });
 
   wireScopeBar();
-  document.querySelectorAll('[data-file]').forEach(b => b.addEventListener('click', async () => {
-    try {
-      const url = await api.getFileUrl(b.dataset.file);
-      if (url) window.open(url, '_blank', 'noopener');
-      else toast('Demo mode: uploaded files are not stored.', 'info');
-    } catch (err) { toast(err.message, 'error'); }
-  }));
-  document.querySelectorAll('[data-mark]').forEach(b => b.addEventListener('click', () => {
-    const q = queue[parseInt(b.dataset.mark, 10)];
-    openMarkingModal(cur, data, q.studentId, q.task);
-  }));
   document.querySelectorAll('[data-remark]').forEach(b => b.addEventListener('click', () => {
     const [studentId, taskId] = b.dataset.remark.split('|');
     const task = cur.tasks.find(t => t.id === taskId);
     openMarkingModal(cur, data, studentId, task);
   }));
+  if (!queue.length) return;
+
+  const pane = document.getElementById('mq-pane');
+  const items = [...document.querySelectorAll('.mq-item')];
+  let current = startAt;
+
+  const showItem = (i, { scroll = false } = {}) => {
+    current = (i + queue.length) % queue.length;
+    const q = queue[current];
+    items.forEach((el, k) => { el.classList.toggle('is-active', k === current); el.setAttribute('aria-current', String(k === current)); });
+    items[current].scrollIntoView({ block: 'nearest' });
+    const actions = `<div class="mq-actions">
+      <button class="btn btn-primary" data-save-marks>💾 Save &amp; next →</button>
+      <button class="btn btn-ghost" type="button" data-skip>Skip</button>
+    </div>`;
+    const form = markingFormHTML(cur, data, q.studentId, q.task, actions);
+    pane.innerHTML = `
+      <header class="mq-head">
+        <div>
+          <h2>${esc(q.studentName)}</h2>
+          <p class="unit-counts">${esc(q.task.code)} — ${esc(q.task.title)} · ${q.task.criteria.map(c => badge(criterionLabel(cur, c), courseBadgeClass(c))).join(' ')}</p>
+        </div>
+        <div class="mq-sub">
+          <span class="unit-counts">Submitted ${esc(fmtDate(q.sub.created_at))}</span>
+          ${q.sub.url ? `<a class="btn btn-secondary btn-sm" href="${esc(q.sub.url)}" target="_blank" rel="noopener">🔗 Open link</a>` : ''}
+          ${q.sub.file_path ? `<button class="btn btn-secondary btn-sm" data-file="${esc(q.sub.file_path)}">📄 ${esc(q.sub.file_name || 'File')}</button>`
+            : (q.sub.file_name ? `<span class="chip chip-idle">📄 ${esc(q.sub.file_name)} (demo)</span>` : '')}
+        </div>
+      </header>
+      ${q.sub.comment ? `<blockquote class="feedback-quote">“${esc(q.sub.comment)}”</blockquote>` : ''}
+      ${form.html}`;
+    pane.querySelectorAll('[data-file]').forEach(b => b.addEventListener('click', async () => {
+      try {
+        const url = await api.getFileUrl(b.dataset.file);
+        if (url) window.open(url, '_blank', 'noopener');
+        else toast('Demo mode: uploaded files are not stored.', 'info');
+      } catch (err) { toast(err.message, 'error'); }
+    }));
+    pane.querySelector('[data-skip]').addEventListener('click', () => showItem(current + 1));
+    wireMarkingForm(pane, { studentId: q.studentId, task: q.task, profile: { display_name: q.studentName }, onSaved: () => markingView({ select: current }) });
+    if (scroll && window.matchMedia('(max-width: 900px)').matches) pane.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
+  items.forEach((el, i) => el.addEventListener('click', () => showItem(i, { scroll: true })));
+
+  // ↑/↓ move through the queue when you are not typing in a box
+  if (mqKeyHandler) document.removeEventListener('keydown', mqKeyHandler);
+  mqKeyHandler = (e) => {
+    if (!document.getElementById('mq-pane')) { document.removeEventListener('keydown', mqKeyHandler); mqKeyHandler = null; return; }
+    if (e.target.closest?.('input, textarea, select') || e.metaKey || e.ctrlKey || e.altKey) return;
+    if (e.key === 'ArrowDown') { e.preventDefault(); showItem(current + 1); }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); showItem(current - 1); }
+  };
+  document.addEventListener('keydown', mqKeyHandler);
+
+  showItem(startAt);
 }
 
 /* A student's saved answers for a form task, read-only. */
@@ -234,7 +322,9 @@ export function openAnswersModal(cur, data, studentId, task) {
     <div class="quiz-actions"><button class="btn btn-ghost" data-close="1">Close</button></div>`);
 }
 
-export function openMarkingModal(cur, data, studentId, task, onSaved = markingView) {
+/* The marking form (rubric buttons, AI draft, feedback + chips), shared by the
+   queue's split pane and the marking modal. `actionsHTML` supplies the buttons. */
+function markingFormHTML(cur, data, studentId, task, actionsHTML) {
   const profile = data.profiles.find(p => p.id === studentId);
   const existing = Object.fromEntries(
     data.marks.filter(m => m.student_id === studentId && m.task_id === task.id).map(m => [m.criterion_id, m.rating]));
@@ -251,7 +341,7 @@ export function openMarkingModal(cur, data, studentId, task, onSaved = markingVi
     return `
     <div class="rubric-row" data-crit="${esc(cid)}">
       <div class="rubric-crit">
-        <strong>${esc(criterionLabel(cur, cid))}</strong>
+        <strong><span class="badge ${courseBadgeClass(cid)}">${esc(criterionLabel(cur, cid))}</span></strong>
         ${guide?.c ? `<p class="rubric-desc"><b>C:</b> ${esc(guide.c)}</p>` : ''}
         ${guide?.a ? `<p class="rubric-desc"><b>A:</b> ${esc(guide.a)}</p>` : ''}
       </div>
@@ -262,26 +352,27 @@ export function openMarkingModal(cur, data, studentId, task, onSaved = markingVi
     </div>`;
   }).join('');
 
-  const modal = openModal(`
-    <h2>Mark: ${esc(profile?.display_name || '?')} — ${esc(task.code)}</h2>
-    <p class="unit-counts">${esc(task.title)} · Ratings: A = high standard (ICT only), C = satisfactory, t = below standard, z = no evidence.</p>
+  const html = `
+    <p class="unit-counts">Ratings: <b>A</b> high standard (ICT only) · <b>C</b> satisfactory · <b>t</b> below standard · <b>z</b> no evidence.</p>
     ${formDef(task) ? `<details class="form-answers" open><summary><strong>${esc(profile?.display_name || 'Student')}'s answers</strong></summary>
       ${entriesReadOnlyHTML(formDef(task), (data.entries || []).filter(e => e.student_id === studentId && e.task_id === task.id))}</details>` : ''}
-    ${canAiDraft ? `<div class="quiz-actions" style="margin-bottom:1rem;">
-      <button type="button" class="btn btn-secondary btn-sm" id="ai-draft-btn">✨ AI Draft</button>
-      <span class="unit-counts">Drafts ratings + feedback from the submitted file — always review before saving.</span>
+    ${canAiDraft ? `<div class="ai-bar">
+      <button type="button" class="btn btn-ai btn-sm" data-ai-btn>✨ AI draft</button>
+      <span class="unit-counts">Drafts ratings and feedback from the submitted file — always review before saving.</span>
     </div>` : ''}
-    <div id="ai-draft-note" class="info-box" style="display:none; margin-bottom:1rem;"><p>✨ <strong>AI draft</strong> — check every rating and the feedback wording before you save. Nothing has been saved yet.</p></div>
+    <div class="ai-note" data-ai-note hidden><p>✨ <strong>AI draft</strong> — check every rating and the feedback wording before you save. Nothing has been saved yet.</p></div>
     <div class="rubric">${rubricRows}</div>
     <label class="field"><span>Feedback for the student</span>
-      <textarea id="mark-feedback" rows="4" placeholder="What worked, and one specific way to level up…">${esc(existingFb)}</textarea>
+      <textarea class="mark-feedback" rows="4" placeholder="What worked, and one specific way to level up…">${esc(existingFb)}</textarea>
     </label>
-    <div class="quiz-actions">
-      <button class="btn btn-primary" id="save-marks">💾 Save marks</button>
-      <button class="btn btn-ghost" data-close="1">Cancel</button>
-    </div>`);
+    <div class="fb-chips" data-chips aria-label="Reusable feedback chips">${chipsHTML(loadChips())}</div>
+    ${actionsHTML}`;
+  return { html, canAiDraft };
+}
 
-  modal.el.querySelectorAll('.rubric-btns').forEach(group => {
+/* Wire a marking form inside `root`: rating buttons, AI draft, feedback chips and Save. */
+function wireMarkingForm(root, { studentId, task, profile, onSaved }) {
+  root.querySelectorAll('.rubric-btns').forEach(group => {
     group.addEventListener('click', (e) => {
       const btn = e.target.closest('.rate-btn');
       if (!btn) return;
@@ -290,7 +381,29 @@ export function openMarkingModal(cur, data, studentId, task, onSaved = markingVi
     });
   });
 
-  const aiBtn = modal.el.querySelector('#ai-draft-btn');
+  const ta = root.querySelector('.mark-feedback');
+  const chipBar = root.querySelector('[data-chips]');
+  let chips = loadChips();
+  chipBar.addEventListener('click', (e) => {
+    const add = e.target.closest('[data-chip]');
+    const del = e.target.closest('[data-chip-del]');
+    const neu = e.target.closest('[data-chip-new]');
+    if (add) {
+      const text = chips[Number(add.dataset.chip)];
+      ta.value = ta.value.trim() ? `${ta.value.trimEnd()} ${text}` : text;
+      ta.focus();
+    } else if (del) {
+      chips.splice(Number(del.dataset.chipDel), 1);
+      saveChips(chips);
+      chipBar.innerHTML = chipsHTML(chips);
+    } else if (neu) {
+      const picked = ta.value.substring(ta.selectionStart, ta.selectionEnd).trim() || ta.value.trim();
+      if (!picked) { toast('Type or select some feedback first, then save it as a chip.', 'info'); return; }
+      if (!chips.includes(picked)) { chips.push(picked); saveChips(chips); chipBar.innerHTML = chipsHTML(chips); toast('Chip saved.', 'success'); }
+    }
+  });
+
+  const aiBtn = root.querySelector('[data-ai-btn]');
   if (aiBtn) {
     aiBtn.addEventListener('click', async () => {
       aiBtn.disabled = true;
@@ -299,15 +412,15 @@ export function openMarkingModal(cur, data, studentId, task, onSaved = markingVi
       try {
         const draft = await api.aiDraftMark(studentId, task.id);
         if (!draft.ok) { toast(draft.message || 'AI draft unavailable — mark manually.', 'error'); return; }
-        modal.el.querySelectorAll('.rubric-row').forEach(row => {
+        root.querySelectorAll('.rubric-row').forEach(row => {
           const cid = row.dataset.crit;
           const rating = draft.ratings?.[cid] || '';
           row.querySelectorAll('.rate-btn').forEach(b => b.classList.remove('selected'));
           const match = [...row.querySelectorAll('.rate-btn')].find(b => b.dataset.rating === rating);
           (match || row.querySelector('.rate-clear')).classList.add('selected');
         });
-        modal.el.querySelector('#mark-feedback').value = draft.feedback || '';
-        modal.el.querySelector('#ai-draft-note').style.display = '';
+        ta.value = draft.feedback || '';
+        root.querySelector('[data-ai-note]').hidden = false;
         toast(draft.demo ? 'Demo mode: showing a placeholder draft.' : 'AI draft ready — review before saving.', 'info');
       } catch (err) {
         toast(err.message, 'error');
@@ -318,21 +431,32 @@ export function openMarkingModal(cur, data, studentId, task, onSaved = markingVi
     });
   }
 
-  modal.el.querySelector('#save-marks').addEventListener('click', async () => {
+  root.querySelector('[data-save-marks]').addEventListener('click', async () => {
     const ratings = {};
-    modal.el.querySelectorAll('.rubric-row').forEach(row => {
+    root.querySelectorAll('.rubric-row').forEach(row => {
       const sel = row.querySelector('.rate-btn.selected');
       ratings[row.dataset.crit] = sel?.dataset.rating || '';
     });
-    const fb = modal.el.querySelector('#mark-feedback').value.trim();
     try {
-      await api.saveMarks(studentId, task.id, ratings, fb);
+      await api.saveMarks(studentId, task.id, ratings, ta.value.trim());
       invalidate({ state: true });
       toast(`Saved marks for ${profile?.display_name}.`, 'success');
-      modal.close();
       onSaved();
     } catch (err) { toast(err.message, 'error'); }
   });
+}
+
+export function openMarkingModal(cur, data, studentId, task, onSaved = markingView) {
+  const profile = data.profiles.find(p => p.id === studentId);
+  const form = markingFormHTML(cur, data, studentId, task, `<div class="quiz-actions">
+      <button class="btn btn-primary" data-save-marks>💾 Save marks</button>
+      <button class="btn btn-ghost" data-close="1">Cancel</button>
+    </div>`);
+  const modal = openModal(`
+    <h2>Mark: ${esc(profile?.display_name || '?')} — ${esc(task.code)}</h2>
+    <p class="unit-counts">${esc(task.title)}</p>
+    ${form.html}`);
+  wireMarkingForm(modal.el, { studentId, task, profile, onSaved: () => { modal.close(); onSaved(); } });
 }
 
 /* ---------- tasks: per-task submission roster ---------- */

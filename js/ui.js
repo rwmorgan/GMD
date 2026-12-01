@@ -2,6 +2,7 @@
    scroll reveal, animated counters. */
 
 import { avatarIcon } from './avatars.js';
+import { initMotion } from './motion.js';
 
 export function esc(s) {
   return String(s ?? '')
@@ -20,6 +21,7 @@ export function render(html, { title } = {}) {
   requestAnimationFrame(() => requestAnimationFrame(() => main.classList.add('page-enter-active')));
   initScrollReveal(main);
   initCounters(main);
+  initMotion(main);
 }
 
 export function reducedMotion() {
@@ -124,7 +126,7 @@ export function confetti({ count = 140, duration = 1800 } = {}) {
   canvas.width = window.innerWidth;
   canvas.height = window.innerHeight;
   canvas.style.display = 'block';
-  const colors = ['#38BDF8', '#818CF8', '#C084FC', '#F59E0B', '#22C55E', '#F1F5F9'];
+  const colors = ['#22D3EE', '#A78BFA', '#A78BFA', '#F59E0B', '#10B981', '#F1F5F9'];
   const parts = Array.from({ length: count }, () => ({
     x: canvas.width / 2 + (Math.random() - 0.5) * canvas.width * 0.5,
     y: canvas.height * 0.35,
@@ -189,7 +191,7 @@ export function progressBar(pct, { label = '', xp = false } = {}) {
   const clamped = Math.max(0, Math.min(100, Math.round(pct)));
   return `
     <div class="pbar ${xp ? 'pbar-xp' : ''}" role="progressbar" aria-valuenow="${clamped}" aria-valuemin="0" aria-valuemax="100" ${label ? `aria-label="${esc(label)}"` : ''}>
-      <div class="pbar-fill" style="width:${clamped}%"></div>
+      <div class="pbar-fill" data-p="${(clamped / 100).toFixed(3)}"></div>
       <span class="pbar-label">${clamped}%</span>
     </div>`;
 }

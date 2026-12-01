@@ -2,17 +2,70 @@
    activity) and the detailed progress / evidence view. */
 
 import { api } from '../api.js';
-import { render, esc, spinner, statusChip, progressBar, badge, courseBadgeClass, fmtDate } from '../ui.js';
+import { render, esc, spinner, statusChip, progressBar, badge, courseBadgeClass, fmtDate, fmtDateOnly, localDateStr, avatarHTML } from '../ui.js';
 import {
   getCurriculum, getMyState, taskStatus, computeXP, levelFromXP, computeBadges,
-  courseProgress, studentCriterionEvidence, criterionLabel, bestAttempt,
+  courseProgress, studentCriterionEvidence, criterionLabel, bestAttempt, filterCurByProgram,
 } from '../store.js';
+
+/* ---------- Up Next: what to do first ---------- */
+const daysUntil = (due, today) => Math.round((new Date(due + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86400000);
+
+function dueInfo(task, today) {
+  if (!task.due_date) return null;
+  const d = daysUntil(task.due_date, today);
+  if (d < 0) return { tone: 'overdue', label: `Overdue · was due ${fmtDateOnly(task.due_date)}` };
+  if (d === 0) return { tone: 'soon', label: 'Due today' };
+  if (d === 1) return { tone: 'soon', label: 'Due tomorrow' };
+  if (d <= 7) return { tone: 'soon', label: `Due in ${d} days` };
+  return { tone: 'later', label: `Due ${fmtDateOnly(task.due_date)}` };
+}
+
+/* Overdue first, then due within a week, then work already started, then the rest in unit order. */
+function upNext(cur, state, today) {
+  const rank = (t, st) => {
+    const d = t.due_date ? daysUntil(t.due_date, today) : null;
+    if (d !== null && d < 0) return 0;
+    if (d !== null && d <= 7) return 1;
+    if (st === 'in_progress') return 2;
+    if (d !== null) return 3;
+    return 4;
+  };
+  return cur.tasks
+    .map((t, i) => ({ t, i, st: taskStatus(t, state) }))
+    .filter(x => x.t.published !== false && x.t.type !== 'lesson' && ['not_started', 'in_progress'].includes(x.st))
+    .sort((a, b) => rank(a.t, a.st) - rank(b.t, b.st)
+      || (a.t.due_date || '9999').localeCompare(b.t.due_date || '9999') || a.i - b.i)
+    .slice(0, 18);   // the rail shows 6 at a time; the rest appear when a course filter is picked
+}
+
+const courseKeys = (task) => [...new Set((task.criteria || []).map(c => c.slice(0, 3)))].join(' ') || 'NONE';   // unmarked activities only show under "All courses"
+
+function upNextCard(cur, { t, st }, today, hidden) {
+  const due = dueInfo(t, today);
+  const isQuiz = t.type === 'quiz';
+  return `
+    <a class="upnext-card ${due ? 'upnext-card--' + due.tone : ''}" href="#/task/${encodeURIComponent(t.id)}" data-courses="${esc(courseKeys(t))}" ${hidden ? 'hidden' : ''}>
+      <div class="upnext-top">
+        <span class="upnext-code">${isQuiz ? '⚡' : ''}${esc(t.code)}</span>
+        ${due ? `<span class="chip ${due.tone === 'overdue' ? 'chip-overdue' : due.tone === 'soon' ? 'chip-progress' : 'chip-idle'}">${esc(due.label)}</span>` : (isQuiz ? '<span class="chip chip-quiz">Auto-marked</span>' : '')}
+      </div>
+      <h3>${esc(t.title)}</h3>
+      <div class="task-row-badges">${t.criteria.map(c => badge(criterionLabel(cur, c), courseBadgeClass(c))).join(' ')}</div>
+      <div class="upnext-foot">
+        ${statusChip(st, { unmarked: !isQuiz && !(t.criteria || []).length })}
+        <span class="upnext-meta">⏱ ${esc(t.est_time || '—')}</span>
+        <span class="upnext-go">Open →</span>
+      </div>
+    </a>`;
+}
 
 export async function dashboardView() {
   render(spinner('Loading your dashboard…'));
-  const cur = await getCurriculum();
+  const cur = filterCurByProgram(await getCurriculum(), 'GMD');
   const state = await getMyState(true);
   const user = api.currentUser();
+  const today = localDateStr(new Date().toISOString());
 
   const xp = computeXP(cur, state);
   const lvl = levelFromXP(xp);
@@ -20,7 +73,7 @@ export async function dashboardView() {
   const earned = badges.filter(b => b.earned);
   const courses = courseProgress(cur, state);
 
-  const nextTask = cur.tasks.find(t => !['submitted', 'marked'].includes(taskStatus(t, state)));
+  const queue = upNext(cur, state, today);
 
   const recent = [
     ...state.attempts.map(a => ({ at: a.created_at, html: quizActivity(cur, a) })),
@@ -28,34 +81,41 @@ export async function dashboardView() {
     ...state.feedback.map(f => ({ at: f.marked_at, html: markActivity(cur, f) })),
   ].sort((a, b) => b.at.localeCompare(a.at)).slice(0, 8);
 
+  const filterPills = ['ALL', ...new Set(courses.map(cp => cp.course.id.slice(0, 3)))];
+
   render(`
-<div class="page-header">
+<section class="hud">
   <div class="container">
-    <h1>Hey, <span class="text-gradient">${esc(user.name)}</span> 👋</h1>
-    <p class="lead">Level ${lvl.level} · ${xp} XP total</p>
-    <div class="xp-wrap">
-      ${progressBar(lvl.pct, { label: 'XP to next level', xp: true })}
-      <span class="xp-note">${lvl.into} / ${lvl.next} XP to Level ${lvl.level + 1}</span>
+    <div class="hud-card">
+      <div class="hud-id">
+        ${avatarHTML(user, 'avatar--lg')}
+        <div>
+          <div class="hud-name">Hey, <span class="text-gradient">${esc(user.name)}</span></div>
+          <div class="hud-sub">Game Design &amp; Digital Technology</div>
+        </div>
+      </div>
+      <div class="hud-level" title="Level ${lvl.level}"><span class="hud-level-label">LV</span><b data-count="${lvl.level}">0</b></div>
+      <div class="hud-xp">
+        <div class="hud-xp-row"><span><b data-count="${xp}">0</b> XP</span><span class="xp-note">${lvl.into} / ${lvl.next} XP to Level ${lvl.level + 1}</span></div>
+        ${progressBar(lvl.pct, { label: 'XP to next level', xp: true })}
+      </div>
+      <div class="hud-stats">
+        <div><b data-count="${state.attempts.length}">0</b><span>Quizzes</span></div>
+        <div><b data-count="${state.submissions.length}">0</b><span>Submitted</span></div>
+        <div><b data-count="${earned.length}">0</b><span>Badges</span></div>
+      </div>
+    </div>
+    <div class="pill-row" role="group" aria-label="Filter by course">
+      ${filterPills.map((c, i) => `<button type="button" class="pill ${i === 0 ? 'pill--on' : ''}" data-filter="${esc(c)}" aria-pressed="${i === 0}">${c === 'ALL' ? 'All courses' : esc(c)}</button>`).join('')}
     </div>
   </div>
-</div>
+</section>
 <section class="section section--sm">
   <div class="container">
-    <div class="grid grid-4 stat-grid">
-      <div class="stat-card"><b data-count="${xp}">0</b><span>Total XP</span></div>
-      <div class="stat-card"><b data-count="${state.attempts.length}">0</b><span>Quiz attempts</span></div>
-      <div class="stat-card"><b data-count="${state.submissions.length}">0</b><span>Submissions</span></div>
-      <div class="stat-card"><b data-count="${earned.length}">0</b><span>Badges</span></div>
-    </div>
-
-    ${nextTask ? `
-    <div class="cta-panel cta-panel--slim">
-      <div>
-        <h3>▶ Continue your quest</h3>
-        <p>Next up: <strong>${esc(nextTask.code)} — ${esc(nextTask.title)}</strong></p>
-      </div>
-      <a class="btn btn-primary" href="#/task/${encodeURIComponent(nextTask.id)}">Open task →</a>
-    </div>` : `
+    <div class="section-head"><h2>Up next</h2><span class="unit-counts">${queue.length ? 'Most urgent first' : ''}</span></div>
+    ${queue.length ? `
+    <div class="upnext-rail" id="upnext-rail">${queue.map((x, i) => upNextCard(cur, x, today, i >= 6)).join('')}</div>
+    <p class="unit-counts upnext-empty" id="upnext-empty" hidden>Nothing waiting in this course — nice work. 🎉</p>` : `
     <div class="cta-panel cta-panel--slim">
       <div><h3>🏆 Everything's submitted!</h3><p>All published tasks are done or awaiting marking. Legend.</p></div>
     </div>`}
@@ -63,7 +123,7 @@ export async function dashboardView() {
     <h2 style="margin-top:2.5rem;">Course progress</h2>
     <div class="grid grid-3" style="margin-top:1rem;">
       ${courses.map(cp => `
-        <div class="card">
+        <div class="card" data-courses="${esc(cp.course.id.slice(0, 3))}">
           <span class="badge badge-${esc(cp.course.id.slice(0, 3).toLowerCase())}">${esc(cp.course.id)}</span>
           <h3 style="margin:0.5rem 0;">${esc(cp.course.title)}</h3>
           ${progressBar(cp.pct, { label: `${cp.course.id} progress` })}
@@ -95,6 +155,22 @@ export async function dashboardView() {
     </div>
   </div>
 </section>`, { title: 'My Dashboard' });
+
+  /* Course filter pills: show only that course's Up Next cards and progress card. */
+  const pills = [...document.querySelectorAll('.pill-row [data-filter]')];
+  pills.forEach(pill => pill.addEventListener('click', () => {
+    const f = pill.dataset.filter;
+    pills.forEach(p => { const on = p === pill; p.classList.toggle('pill--on', on); p.setAttribute('aria-pressed', String(on)); });
+    let shown = 0;
+    document.querySelectorAll('[data-courses]').forEach(el => {
+      const keys = el.dataset.courses.split(' ');
+      let show = f === 'ALL' || keys.includes(f);
+      if (show && el.classList.contains('upnext-card')) { shown++; if (shown > 6) show = false; }  // 6 at a time
+      el.hidden = !show;
+    });
+    const empty = document.getElementById('upnext-empty');
+    if (empty) empty.hidden = shown > 0;
+  }));
 }
 
 function quizActivity(cur, a) {

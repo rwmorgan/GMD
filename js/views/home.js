@@ -1,37 +1,75 @@
-/* Home: animated hero, stats, course cards, how-it-works. */
+/* Home: hero with a player-card preview, live course stats, course cards, how-it-works. */
 
 import { api } from '../api.js';
 import { render } from '../ui.js';
+import { getCurriculum, filterCurByProgram } from '../store.js';
 
-const FLOATERS = ['🎮', '🕹️', '👾', '🧩', '⭐', '🏆', '💎', '🔊'];
+/* Real numbers from the curriculum (Game Design program only). */
+async function courseStats() {
+  try {
+    const cur = filterCurByProgram(await getCurriculum(), 'GMD');
+    const live = cur.tasks.filter(t => t.published !== false);
+    return {
+      units: cur.units.length,
+      tasks: live.filter(t => t.type === 'submission').length,
+      quizzes: live.filter(t => t.type === 'quiz').length,
+    };
+  } catch {
+    return null;
+  }
+}
 
-export function homeView() {
+const stat = (value, label) => `<div class="stat"><b ${typeof value === 'number' ? `data-count="${value}"` : ''}>${typeof value === 'number' ? 0 : value}</b><span>${label}</span></div>`;
+
+export async function homeView() {
   const user = api.currentUser();
+  const s = await courseStats();
   render(`
-<section class="hero section--lg">
+<section class="hero hero--v3 section--lg">
   <div class="hero-bg" aria-hidden="true">
-    ${FLOATERS.map((f, i) => `<span class="floater floater-${i + 1}">${f}</span>`).join('')}
     <div class="hero-glow hero-glow-1"></div>
     <div class="hero-glow hero-glow-2"></div>
   </div>
-  <div class="container">
-    <div class="tag">Years 11 &amp; 12 · Tasmania · TASC Accredited</div>
-    <h1>Design it. Build it. <em>Ship it.</em></h1>
-    <p class="lead">Game Design &amp; Digital Technology — a full-year course where you go from zero to a finished, playable game using the same engines the industry uses: Unity, Unreal Engine and GameMaker Studio 2.</p>
-    <div class="hero-actions">
-      ${user
-        ? `<a href="#/dashboard" class="btn btn-primary btn-lg">Continue your quest →</a>`
-        : `<a href="#/signup" class="btn btn-primary btn-lg">Join the class →</a>
-           <a href="#/login" class="btn btn-secondary btn-lg">Sign in</a>`}
-      <a href="#/units" class="btn btn-ghost btn-lg">Browse units</a>
+  <div class="container hero-grid">
+    <div class="hero-copy">
+      <div class="hero-courses" aria-label="Courses delivered">
+        <a class="course-pill course-pill--ict" href="#/courses/ICT205114">ICT205114</a>
+        <a class="course-pill course-pill--esc" href="#/courses/ESC205114">ESC205114</a>
+        <a class="course-pill course-pill--prj" href="#/courses/PRJ205118">PRJ205118</a>
+      </div>
+      <h1 id="hero-title" data-scramble>Design it. Build it. <em>Ship it.</em></h1>
+      <p class="lead">Game Design &amp; Digital Technology — a full-year course where you go from zero to a finished, playable game using the same engines the industry uses: Unity, Unreal Engine and GameMaker Studio 2.</p>
+      <div class="hero-actions">
+        ${user
+          ? `<a href="#/dashboard" class="btn btn-primary btn-lg">Continue your quest →</a>`
+          : `<a href="#/signup" class="btn btn-primary btn-lg">Join the class →</a>
+             <a href="#/login" class="btn btn-secondary btn-lg">Sign in</a>`}
+        <a href="#/units" class="btn btn-ghost btn-lg">Browse units</a>
+      </div>
+      <div class="hero-stats">
+        ${stat(s ? s.units : '—', 'Units')}
+        ${stat(s ? s.tasks : '—', 'Tasks')}
+        ${stat(s ? s.quizzes : '—', 'Quizzes')}
+        ${stat(3, 'TASC courses')}
+        ${stat(15, 'TCE points')}
+      </div>
     </div>
-    <div class="hero-stats">
-      <div class="stat"><b data-count="34">0</b><span>Weeks</span></div>
-      <div class="stat"><b data-count="6">0</b><span>Units</span></div>
-      <div class="stat"><b data-count="35" data-suffix="">0</b><span>Tasks &amp; Quizzes</span></div>
-      <div class="stat"><b data-count="3">0</b><span>TASC Courses</span></div>
-      <div class="stat"><b data-count="15">0</b><span>TCE Points</span></div>
-    </div>
+
+    <aside class="hero-card" aria-hidden="true">
+      <div class="hero-card-head">
+        <span class="hero-card-level">LV 4</span>
+        <span class="hero-card-name">Player One</span>
+        <span class="hero-card-tag">sample</span>
+      </div>
+      <div class="pbar pbar-xp"><div class="pbar-fill" data-p="0.62"></div></div>
+      <div class="hero-card-xp">620 / 1000 XP</div>
+      <ul class="hero-card-quests">
+        <li><span class="qdot qdot--done"></span><span>Build a Computer</span><em class="chip chip-marked">marked</em></li>
+        <li><span class="qdot qdot--now"></span><span>Safe Gaming Space</span><em class="chip chip-progress">due Fri</em></li>
+        <li><span class="qdot"></span><span>Steal Like a Designer</span><em class="chip chip-idle">up next</em></li>
+        <li><span class="qdot qdot--ai"></span><span>Quiz: Hardware &amp; Software</span><em class="chip chip-quiz">auto-marked</em></li>
+      </ul>
+    </aside>
   </div>
 </section>
 
@@ -68,12 +106,12 @@ export function homeView() {
       <div class="card">
         <div class="how-icon">🗺️</div>
         <h3>Phase 1 · Terms 1–2</h3>
-        <p>Units 1–4: computers and digital foundations, three kinds of game review, the Unreal and Unity engines, and your first design brief. Every task earns evidence toward ESC and ICT criteria.</p>
+        <p>Units 1–4: computers and digital foundations, three kinds of game review, the Unreal and Unity engines, and your first design brief. Every task builds evidence against your ESC and ICT criteria.</p>
       </div>
       <div class="card">
         <div class="how-icon">🚀</div>
         <h3>Phase 2 · Terms 3–4</h3>
-        <p>Unit 5: the major project. Project brief + GDD, Gantt chart, a 12-week build with a development journal, and a final presentation — the complete PRJ205118 framework.</p>
+        <p>Unit 5: the major project. Project brief + GDD, Gantt chart, a 12-week build with a development journal and a developer–tester partnership, and a final presentation — the Project Implementation course.</p>
       </div>
       <div class="card">
         <div class="how-icon">🏆</div>
