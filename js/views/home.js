@@ -61,7 +61,7 @@ export async function homeView() {
         <span class="hero-card-name">Player One</span>
         <span class="hero-card-tag">sample</span>
       </div>
-      <div class="pbar pbar-xp"><div class="pbar-fill" style="width:62%"></div></div>
+      <div class="pbar pbar-xp"><div class="pbar-fill" data-p="0.62"></div></div>
       <div class="hero-card-xp">620 / 1000 XP</div>
       <ul class="hero-card-quests">
         <li><span class="qdot qdot--done"></span><span>Build a Computer</span><em class="chip chip-marked">marked</em></li>

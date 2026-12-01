@@ -4,7 +4,8 @@
 
 import { api } from '../api.js';
 import { render, esc, spinner, statusChip, badge, courseBadgeClass, toast, confetti, fmtDate, fmtDateOnly, localDateStr } from '../ui.js';
-import { getCurriculum, getMyState, invalidate, taskStatus, criterionLabel, bestAttempt, isUnmarkedTask } from '../store.js';
+import { getCurriculum, getMyState, invalidate, taskStatus, criterionLabel, bestAttempt, isUnmarkedTask, computeXP, levelFromXP } from '../store.js';
+import { xpBurst, levelUp } from '../motion.js';
 import { formDef, formProgress, formMax, formPanelHTML, blankCardHTML, collectCard, cardIsBlank } from '../forms.js';
 import { navigate } from '../router.js';
 
@@ -537,6 +538,7 @@ function wireForm(task, fc, user) {
           invalidate({ state: true });
           toast(isUnmarkedTask(task) ? 'Complete! Nice work. 🎉' : 'Complete — your teacher can see it now. 📬', 'success');
           confetti({ count: 60, duration: 1200 });
+          xpBurst({ el: btn, label: 'Done ✓' });
         } else {
           toast('Saved.', 'success');
         }
@@ -571,6 +573,9 @@ function wireQuiz(task) {
   if (!form) return;
 
   /* Option cards: mark the chosen ones, and keep the "n / N answered" strip current. */
+  // XP before this attempt, so the celebration can show what it earned (and any level-up)
+  let xpBefore = null;
+  Promise.all([getCurriculum(), getMyState()]).then(([c, st]) => { xpBefore = computeXP(c, st); }).catch(() => {});
   const touchedOrder = new Set();   // ordering questions start pre-filled, so count them once moved
   const qtypeOf = Object.fromEntries(task.questions.map(q => [q.id, q.qtype]));
   const updateProgress = () => {
@@ -652,6 +657,14 @@ function wireQuiz(task) {
     resultEl.hidden = false;
     resultEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
     if (passed) confetti();
+    try {
+      const [c2, st2] = await Promise.all([getCurriculum(), getMyState(true)]);
+      const after = computeXP(c2, st2);
+      if (xpBefore !== null) {
+        xpBurst({ el: resultEl, gain: Math.max(0, after - xpBefore) });
+        if (levelFromXP(after).level > levelFromXP(xpBefore).level) setTimeout(() => levelUp(levelFromXP(after).level), 700);
+      }
+    } catch { /* the celebration is a bonus; ignore failures */ }
     document.getElementById('retake-btn')?.addEventListener('click', () => taskView({ id: task.id }));
   });
 }
@@ -677,6 +690,7 @@ function wireSubmit(task) {
       invalidate({ state: true });
       toast('Submitted! Your teacher can see it now. 📬', 'success');
       confetti({ count: 60, duration: 1200 });
+      xpBurst({ el: btn, label: 'Submitted ✓' });
       taskView({ id: task.id });
     } catch (err) {
       errEl.textContent = err.message;

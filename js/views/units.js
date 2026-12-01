@@ -94,7 +94,7 @@ export async function unitView({ n }) {
     .sort()
     .map(c => badge(criterionLabel(cur, c), courseBadgeClass(c))).join(' ');
 
-  const rows = tasks.map(t => {
+  const rows = tasks.map((t, idx) => {
     const isQuiz = t.type === 'quiz';
     const isLesson = t.type === 'lesson';
     const st = state && !isLesson ? taskStatus(t, state) : null;
@@ -105,7 +105,7 @@ export async function unitView({ n }) {
     }
     const node = st === 'marked' ? 'done' : st === 'submitted' ? 'submitted' : st === 'in_progress' ? 'now' : 'idle';
     return `
-    <a class="task-row ${isQuiz ? 'task-row--quiz' : ''} ${isLesson ? 'task-row--lesson' : ''}" href="#/task/${encodeURIComponent(t.id)}">
+    <a class="task-row task-row--${node} ${isQuiz ? 'task-row--quiz' : ''} ${isLesson ? 'task-row--lesson' : ''}" style="--i:${idx}" href="#/task/${encodeURIComponent(t.id)}">
       <span class="task-node task-node--${node}" aria-hidden="true"></span>
       <div class="task-row-num">${isQuiz ? '⚡' : isLesson ? '📖' : esc(t.code)}</div>
       <div class="task-row-main">

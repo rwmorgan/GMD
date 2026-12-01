@@ -2,6 +2,7 @@
    scroll reveal, animated counters. */
 
 import { avatarIcon } from './avatars.js';
+import { initMotion } from './motion.js';
 
 export function esc(s) {
   return String(s ?? '')
@@ -20,6 +21,7 @@ export function render(html, { title } = {}) {
   requestAnimationFrame(() => requestAnimationFrame(() => main.classList.add('page-enter-active')));
   initScrollReveal(main);
   initCounters(main);
+  initMotion(main);
 }
 
 export function reducedMotion() {
@@ -189,7 +191,7 @@ export function progressBar(pct, { label = '', xp = false } = {}) {
   const clamped = Math.max(0, Math.min(100, Math.round(pct)));
   return `
     <div class="pbar ${xp ? 'pbar-xp' : ''}" role="progressbar" aria-valuenow="${clamped}" aria-valuemin="0" aria-valuemax="100" ${label ? `aria-label="${esc(label)}"` : ''}>
-      <div class="pbar-fill" style="width:${clamped}%"></div>
+      <div class="pbar-fill" data-p="${(clamped / 100).toFixed(3)}"></div>
       <span class="pbar-label">${clamped}%</span>
     </div>`;
 }
