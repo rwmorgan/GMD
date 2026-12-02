@@ -4,6 +4,7 @@ import { api } from '../api.js';
 import { render, esc, spinner, statusChip, badge, courseBadgeClass, progressBar } from '../ui.js';
 import { getCurriculum, getMyState, taskStatus, criterionLabel, bestAttempt, filterCurByProgram, programsIn } from '../store.js';
 import { getScope, setScope } from '../scope.js';
+import { gmdCur } from '../gmd-scope.js';
 
 const PROGRAM_LABEL = { GMD: 'Game Design', GEN2: 'General Maths' };
 
@@ -27,7 +28,7 @@ export async function unitsView() {
   const programId = isTeacher
     ? (getScope().programId || (progs.length > 1 ? progs[0] : null))
     : (progs.includes('GMD') ? 'GMD' : null);
-  const cur = filterCurByProgram(curAll, programId);
+  const cur = isTeacher ? filterCurByProgram(curAll, programId) : gmdCur(curAll);
   const state = user ? await getMyState() : null;
 
   const switcher = isTeacher && progs.length > 1 ? `<div class="meta-row" style="margin-top:0.75rem;">${progs.map(p =>
@@ -83,7 +84,7 @@ export async function unitView({ n }) {
   render(spinner('Loading unit…'));
   const curAllU = await getCurriculum();
   const isTeacherU = api.currentUser()?.role === 'teacher';
-  const cur = filterCurByProgram(curAllU, isTeacherU ? getScope().programId : (programsIn(curAllU).includes('GMD') ? 'GMD' : null));
+  const cur = isTeacherU ? filterCurByProgram(curAllU, getScope().programId) : gmdCur(curAllU);
   const unit = cur.units.find(u => String(u.number) === String(n));
   if (!unit) { render(`<section class="section"><div class="container"><h1>Unit not found</h1><a class="btn btn-secondary" href="#/units">← All units</a></div></section>`); return; }
   const user = api.currentUser();

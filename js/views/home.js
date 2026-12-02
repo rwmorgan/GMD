@@ -2,12 +2,13 @@
 
 import { api } from '../api.js';
 import { render } from '../ui.js';
-import { getCurriculum, filterCurByProgram } from '../store.js';
+import { getCurriculum } from '../store.js';
+import { gmdCur } from '../gmd-scope.js';
 
 /* Real numbers from the curriculum (Game Design program only). */
 async function courseStats() {
   try {
-    const cur = filterCurByProgram(await getCurriculum(), 'GMD');
+    const cur = gmdCur(await getCurriculum());
     const live = cur.tasks.filter(t => t.published !== false);
     return {
       units: cur.units.length,
